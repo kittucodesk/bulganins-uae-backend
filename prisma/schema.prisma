@@ -1,0 +1,1107 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Bulganins UAE — Complete MySQL / MariaDB Prisma Schema
+// Covers: Auth & RBAC, Secondary Properties, Off-Plan Projects, Developers,
+// Areas, Agents, Team, Blogs, Enquiries/Leads, Pages, Homepage, Navigation,
+// Media, SEO, Careers, Services, Testimonials, FAQs, Settings, PropertyAster
+// API Integrations, Sync Logs, and Audit Logs.
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────
+
+enum DataSource {
+  manual
+  propertyaster
+}
+
+enum PropertyPurpose {
+  sale
+  rent
+}
+
+enum PropertyListingStatus {
+  active
+  inactive
+  draft
+  sold
+  rented
+  unavailable
+  archived
+}
+
+enum OffPlanProjectStatus {
+  launching
+  under_construction
+  ready_soon
+  completed
+  sold_out
+  inactive
+  unavailable
+}
+
+enum SyncStatus {
+  never
+  synced
+  pending
+  failed
+  removed
+}
+
+enum SyncRunStatus {
+  running
+  success
+  partial
+  failed
+}
+
+enum SyncType {
+  full
+  incremental
+  single
+}
+
+enum IntegrationType {
+  propertyaster_secondary
+  propertyaster_offplan
+}
+
+enum ContentStatus {
+  draft
+  published
+  scheduled
+  archived
+}
+
+enum LeadStatus {
+  new
+  contacted
+  follow_up
+  qualified
+  converted
+  closed
+  spam
+}
+
+enum EnquiryType {
+  property
+  offplan
+  contact
+  valuation
+  sell
+  agent
+  general
+  golden_visa
+  career
+}
+
+enum MediaType {
+  image
+  document
+  video
+  other
+}
+
+// ─────────────────────────────────────────────
+// MODULE 14: USERS, ROLES, PERMISSIONS & AUDIT
+// ─────────────────────────────────────────────
+
+model Role {
+  id          Int              @id @default(autoincrement())
+  name        String           @unique @db.VarChar(80)
+  slug        String           @unique @db.VarChar(80)
+  description String?          @db.VarChar(255)
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          Int              @id @default(autoincrement())
+  module      String           @db.VarChar(60)
+  action      String           @db.VarChar(40) // view, create, edit, delete, publish, sync, export, manage
+  key         String           @unique @db.VarChar(110) // e.g. "properties.edit"
+  description String?          @db.VarChar(255)
+  createdAt   DateTime         @default(now())
+
+  roles       RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int
+  permissionId Int
+  assignedAt   DateTime @default(now())
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id            Int       @id @default(autoincrement())
+  name          String    @db.VarChar(150)
+  email         String    @unique @db.VarChar(190)
+  passwordHash  String    @db.VarChar(255)
+  phone         String?   @db.VarChar(40)
+  avatar        String?   @db.VarChar(500)
+  roleId        Int
+  isActive      Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  role                Role                 @relation(fields: [roleId], references: [id])
+  sessions            Session[]
+  passwordResetTokens PasswordResetToken[]
+  activityLogs        ActivityLog[]
+  blogs               Blog[]
+  assignedEnquiries   Enquiry[]            @relation("EnquiryAssignedUser")
+  enquiryNotes        EnquiryNote[]
+  triggeredSyncs      SyncLog[]
+
+  @@index([roleId])
+  @@index([isActive])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model Session {
+  id               Int      @id @default(autoincrement())
+  userId           Int
+  refreshTokenHash String   @db.VarChar(255)
+  userAgent        String?  @db.VarChar(500)
+  ipAddress        String?  @db.VarChar(64)
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  tokenHash String    @unique @db.VarChar(255)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model ActivityLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  action     String   @db.VarChar(80)
+  module     String   @db.VarChar(60)
+  entityType String?  @db.VarChar(80)
+  entityId   String?  @db.VarChar(80)
+  summary    String?  @db.VarChar(500)
+  metadata   Json?
+  ipAddress  String?  @db.VarChar(64)
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([module])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+// ─────────────────────────────────────────────
+// TAXONOMIES (Types, Amenities)
+// ─────────────────────────────────────────────
+
+model PropertyType {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  slug        String   @unique @db.VarChar(100)
+  description String?  @db.VarChar(255)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  properties  Property[]
+
+  @@map("property_types")
+}
+
+model Amenity {
+  id         Int               @id @default(autoincrement())
+  name       String            @unique @db.VarChar(120)
+  slug       String            @unique @db.VarChar(120)
+  category   String?           @db.VarChar(80)
+  icon       String?           @db.VarChar(80)
+  isActive   Boolean           @default(true)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  properties PropertyAmenity[]
+
+  @@map("amenities")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 3: DEVELOPERS
+// ─────────────────────────────────────────────
+
+model Developer {
+  id             Int        @id @default(autoincrement())
+  externalId     String?    @unique @db.VarChar(120)
+  source         DataSource @default(manual)
+  name           String     @db.VarChar(180)
+  slug           String     @unique @db.VarChar(190)
+  tier           String?    @db.VarChar(100)
+  logo           String?    @db.VarChar(500)
+  logoText       String?    @db.VarChar(10)
+  description    String?    @db.LongText
+  specialty      String?    @db.Text
+  images         Json?
+  website        String?    @db.VarChar(500)
+  contactEmail   String?    @db.VarChar(190)
+  contactPhone   String?    @db.VarChar(60)
+  startingPrice  String?    @db.VarChar(80)
+  activeLaunches Int        @default(0)
+  projectsCountLabel String? @db.VarChar(100)
+  established    String?    @db.VarChar(40)
+  headquarters   String?    @db.VarChar(180)
+  isFeatured     Boolean    @default(false)
+  isPublished    Boolean    @default(true)
+  sortOrder      Int        @default(0)
+
+  // SEO
+  seoTitle       String?    @db.VarChar(255)
+  seoDescription String?    @db.VarChar(500)
+  canonicalUrl   String?    @db.VarChar(500)
+  ogImage        String?    @db.VarChar(500)
+
+  // Sync metadata
+  rawPayload     Json?
+  lockedFields   Json?
+  syncStatus     SyncStatus @default(never)
+  lastSyncedAt   DateTime?
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  properties     Property[]
+  offPlanProjects OffPlanProject[]
+
+  @@index([isFeatured])
+  @@index([isPublished])
+  @@index([source])
+  @@index([deletedAt])
+  @@map("developers")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 4: AREAS & COMMUNITIES
+// ─────────────────────────────────────────────
+
+model Area {
+  id             Int           @id @default(autoincrement())
+  externalId     String?       @unique @db.VarChar(120)
+  source         DataSource    @default(manual)
+  name           String        @db.VarChar(180)
+  slug           String        @unique @db.VarChar(190)
+  city           String        @default("Dubai") @db.VarChar(100)
+  emirate        String        @default("Dubai") @db.VarChar(100)
+  description    String?       @db.LongText
+  shortDesc      String?       @db.VarChar(500)
+  bannerImage    String?       @db.VarChar(500)
+  gallery        Json?
+  latitude       Decimal?      @db.Decimal(10, 7)
+  longitude      Decimal?      @db.Decimal(10, 7)
+  avgPrice       String?       @db.VarChar(100)
+  avgRent        String?       @db.VarChar(100)
+  avgYield       String?       @db.VarChar(40)
+  startingPrice  String?       @db.VarChar(100)
+  lifestyle      Json?
+  propertyTypes  Json?
+  landmarks      Json?
+  listingCount   Int           @default(0)
+  isFeatured     Boolean       @default(false)
+  status         ContentStatus @default(published)
+  sortOrder      Int           @default(0)
+
+  // SEO
+  seoTitle       String?       @db.VarChar(255)
+  seoDescription String?       @db.VarChar(500)
+  canonicalUrl   String?       @db.VarChar(500)
+  ogImage        String?       @db.VarChar(500)
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  properties      Property[]
+  offPlanProjects OffPlanProject[]
+
+  @@index([emirate])
+  @@index([city])
+  @@index([isFeatured])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("areas")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 5: AGENTS (Listing / Sales Advisors)
+// ─────────────────────────────────────────────
+
+model Agent {
+  id             Int        @id @default(autoincrement())
+  externalId     String?    @unique @db.VarChar(120)
+  source         DataSource @default(manual)
+  name           String     @db.VarChar(160)
+  slug           String     @unique @db.VarChar(180)
+  profileImage   String?    @db.VarChar(500)
+  designation    String?    @db.VarChar(180)
+  description    String?    @db.Text
+  email          String?    @db.VarChar(190)
+  phone          String?    @db.VarChar(60)
+  whatsapp       String?    @db.VarChar(60)
+  languages      Json?
+  reraNumber     String?    @db.VarChar(80)
+  ornNumber      String?    @db.VarChar(80)
+  specialization String?    @db.VarChar(255)
+  experience     String?    @db.VarChar(120)
+  areasCovered   String?    @db.VarChar(255)
+  socialLinks    Json?
+  isFeatured     Boolean    @default(false)
+  isPublished    Boolean    @default(true)
+  displayOrder   Int        @default(0)
+
+  // SEO
+  seoTitle       String?    @db.VarChar(255)
+  seoDescription String?    @db.VarChar(500)
+
+  rawPayload     Json?
+  lockedFields   Json?
+  lastSyncedAt   DateTime?
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  properties     Property[]
+  enquiries      Enquiry[]
+
+  @@index([isFeatured])
+  @@index([isPublished])
+  @@index([displayOrder])
+  @@index([deletedAt])
+  @@map("agents")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 6: INTERNAL TEAM MANAGEMENT
+// ─────────────────────────────────────────────
+
+model TeamMember {
+  id           Int       @id @default(autoincrement())
+  name         String    @db.VarChar(160)
+  slug         String    @unique @db.VarChar(180)
+  designation  String    @db.VarChar(180)
+  profileImage String?   @db.VarChar(500)
+  bio          String?   @db.Text
+  department   String?   @db.VarChar(120)
+  specialization String? @db.VarChar(255)
+  experience   String?   @db.VarChar(120)
+  licenseNumber String?  @db.VarChar(80)
+  languages    Json?
+  email        String?   @db.VarChar(190)
+  phone        String?   @db.VarChar(60)
+  socialLinks  Json?
+  displayOrder Int       @default(0)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  @@index([department])
+  @@index([isActive])
+  @@index([displayOrder])
+  @@index([deletedAt])
+  @@map("team_members")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 2A: SECONDARY / READY PROPERTIES
+// (Strictly separated from Off-Plan Projects)
+// ─────────────────────────────────────────────
+
+model Property {
+  id               Int                   @id @default(autoincrement())
+  externalId       String?               @unique @db.VarChar(150)
+  referenceNo      String?               @db.VarChar(100)
+  source           DataSource            @default(manual)
+  slug             String                @unique @db.VarChar(220)
+  title            String                @db.VarChar(255)
+  purpose          PropertyPurpose       @default(sale)
+  status           PropertyListingStatus @default(active)
+  statusLabel      String?               @db.VarChar(120)
+  statusBadge      String?               @db.VarChar(40) // Ready, Resale, Private
+  category         String?               @db.VarChar(80)
+
+  propertyTypeId   Int?
+  typeLabel        String?               @db.VarChar(100) // Apartment, Villa, Penthouse, etc.
+  developerId      Int?
+  areaId           Int?
+  agentId          Int?
+
+  // Pricing & Specs
+  price            Decimal               @db.Decimal(16, 2)
+  currency         String                @default("AED") @db.VarChar(10)
+  pricePeriod      String?               @db.VarChar(40) // yearly, monthly, null for sale
+  bedrooms         Int                   @default(0)
+  bathrooms        Int                   @default(0)
+  areaSqft         Decimal?              @db.Decimal(12, 2)
+  furnishing       String?               @db.VarChar(60) // furnished, unfurnished, semi-furnished
+  completionStatus String?               @db.VarChar(80) // Ready, Q4 2027, etc.
+  expectedYield    String?               @db.VarChar(40)
+  paymentPlan      String?               @db.VarChar(150)
+
+  // Location
+  emirate          String                @default("Dubai") @db.VarChar(80)
+  city             String                @default("Dubai") @db.VarChar(100)
+  community        String?               @db.VarChar(160)
+  subCommunity     String?               @db.VarChar(160)
+  buildingName     String?               @db.VarChar(180)
+  locationText     String?               @db.VarChar(255)
+  latitude         Decimal?              @db.Decimal(10, 7)
+  longitude        Decimal?              @db.Decimal(10, 7)
+
+  // Content & Flags
+  description      String?               @db.LongText
+  customDescription String?              @db.LongText // CMS override — never overwritten by sync
+  features         Json?
+  coverImage       String?               @db.VarChar(500)
+  gallery          Json?
+  floorPlanUrl     String?               @db.VarChar(500)
+  brochureUrl      String?               @db.VarChar(500)
+  videoUrl         String?               @db.VarChar(500)
+  virtualTourUrl   String?               @db.VarChar(500)
+
+  isWaterfront     Boolean               @default(false)
+  isBranded        Boolean               @default(false)
+  hasPrivatePool   Boolean               @default(false)
+  isFeatured       Boolean               @default(false)
+  showOnHomepage   Boolean               @default(false)
+  isActive         Boolean               @default(true)
+
+  // SEO (Protected from API sync overwrites)
+  seoTitle         String?               @db.VarChar(255)
+  seoDescription   String?               @db.VarChar(500)
+  canonicalUrl     String?               @db.VarChar(500)
+  ogImage          String?               @db.VarChar(500)
+
+  // External Sync Metadata
+  rawPayload       Json?
+  lockedFields     Json? // Array of field names protected from sync overwrite
+  syncStatus       SyncStatus            @default(never)
+  lastSyncedAt     DateTime?
+
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  deletedAt        DateTime?
+
+  propertyType     PropertyType?         @relation(fields: [propertyTypeId], references: [id], onDelete: SetNull)
+  developer        Developer?            @relation(fields: [developerId], references: [id], onDelete: SetNull)
+  area             Area?                 @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  agent            Agent?                @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  media            PropertyMedia[]
+  amenities        PropertyAmenity[]
+  enquiries        Enquiry[]
+
+  @@index([purpose])
+  @@index([status])
+  @@index([source])
+  @@index([developerId])
+  @@index([areaId])
+  @@index([agentId])
+  @@index([propertyTypeId])
+  @@index([referenceNo])
+  @@index([bedrooms])
+  @@index([price])
+  @@index([isFeatured])
+  @@index([showOnHomepage])
+  @@index([isActive])
+  @@index([deletedAt])
+  @@map("properties")
+}
+
+model PropertyMedia {
+  id         Int       @id @default(autoincrement())
+  propertyId Int
+  url        String    @db.VarChar(500)
+  altText    String?   @db.VarChar(255)
+  mediaType  MediaType @default(image)
+  sortOrder  Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@map("property_media")
+}
+
+model PropertyAmenity {
+  propertyId Int
+  amenityId  Int
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  amenity  Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, amenityId])
+  @@map("property_amenities")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 2B: OFF-PLAN PROJECTS
+// (Strictly separated from Secondary Properties)
+// ─────────────────────────────────────────────
+
+model OffPlanProject {
+  id                  Int                  @id @default(autoincrement())
+  externalId          String?              @unique @db.VarChar(150)
+  referenceNo         String?              @db.VarChar(100)
+  source              DataSource           @default(manual)
+  slug                String               @unique @db.VarChar(220)
+  name                String               @db.VarChar(255)
+  developerId         Int?
+  areaId              Int?
+
+  projectStatus       OffPlanProjectStatus @default(launching)
+  constructionStatus  String?              @db.VarChar(120)
+  handoverDate        String?              @db.VarChar(80) // e.g. "Q4 2028"
+  completionPercent   Int?
+  startingPrice       Decimal?             @db.Decimal(16, 2)
+  currency            String               @default("AED") @db.VarChar(10)
+  paymentPlanSummary  String?              @db.VarChar(180)
+  downPayment         String?              @db.VarChar(120)
+  expectedYield       String?              @db.VarChar(40)
+  totalFloors         Int?
+  totalUnits          Int?
+
+  emirate             String               @default("Dubai") @db.VarChar(80)
+  city                String               @default("Dubai") @db.VarChar(100)
+  community           String?              @db.VarChar(160)
+  locationText        String?              @db.VarChar(255)
+  latitude            Decimal?             @db.Decimal(10, 7)
+  longitude           Decimal?             @db.Decimal(10, 7)
+
+  description         String?              @db.LongText
+  customDescription   String?              @db.LongText // CMS override
+  coverImage          String?              @db.VarChar(500)
+  gallery             Json?
+  brochures           Json?
+  floorPlans          Json?
+  features            Json?
+  amenities           Json?
+  unitTypes           Json? // e.g. ["1 Bed", "2 Bed", "Penthouse"]
+  paymentPlans        Json? // structured milestone payment plans
+
+  isFeatured          Boolean              @default(false)
+  showOnHomepage      Boolean              @default(false)
+  isActive            Boolean              @default(true)
+
+  // SEO (Protected from API sync overwrites)
+  seoTitle            String?              @db.VarChar(255)
+  seoDescription      String?              @db.VarChar(500)
+  canonicalUrl        String?              @db.VarChar(500)
+  ogImage             String?              @db.VarChar(500)
+
+  // Sync metadata
+  rawPayload          Json?
+  lockedFields        Json?
+  syncStatus          SyncStatus           @default(never)
+  lastSyncedAt        DateTime?
+
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  deletedAt           DateTime?
+
+  developer           Developer?           @relation(fields: [developerId], references: [id], onDelete: SetNull)
+  area                Area?                @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  media               ProjectMedia[]
+  units               ProjectUnit[]
+  enquiries           Enquiry[]
+
+  @@index([projectStatus])
+  @@index([developerId])
+  @@index([areaId])
+  @@index([source])
+  @@index([startingPrice])
+  @@index([isFeatured])
+  @@index([showOnHomepage])
+  @@index([isActive])
+  @@index([deletedAt])
+  @@map("off_plan_projects")
+}
+
+model ProjectMedia {
+  id        Int       @id @default(autoincrement())
+  projectId Int
+  url       String    @db.VarChar(500)
+  title     String?   @db.VarChar(255)
+  altText   String?   @db.VarChar(255)
+  mediaType MediaType @default(image)
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+
+  project OffPlanProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("project_media")
+}
+
+model ProjectUnit {
+  id           Int      @id @default(autoincrement())
+  projectId    Int
+  externalId   String?  @db.VarChar(150)
+  unitType     String   @db.VarChar(120)
+  bedrooms     Int?
+  bathrooms    Int?
+  areaSqft     Decimal? @db.Decimal(12, 2)
+  priceFrom    Decimal? @db.Decimal(16, 2)
+  floorPlanUrl String?  @db.VarChar(500)
+  availability String?  @db.VarChar(60)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project OffPlanProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("project_units")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 7: BLOG CMS
+// ─────────────────────────────────────────────
+
+model BlogCategory {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(120)
+  slug        String   @unique @db.VarChar(140)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  blogs Blog[]
+
+  @@map("blog_categories")
+}
+
+model Tag {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique @db.VarChar(100)
+  slug      String    @unique @db.VarChar(120)
+  createdAt DateTime  @default(now())
+
+  blogs BlogTag[]
+
+  @@map("tags")
+}
+
+model Blog {
+  id             Int           @id @default(autoincrement())
+  title          String        @db.VarChar(255)
+  slug           String        @unique @db.VarChar(260)
+  excerpt        String?       @db.Text
+  content        String        @db.LongText
+  featuredImage  String?       @db.VarChar(500)
+  gallery        Json?
+  categoryId     Int?
+  authorId       Int?
+  authorName     String?       @db.VarChar(150)
+  authorRole     String?       @db.VarChar(150)
+  authorImage    String?       @db.VarChar(500)
+  readTime       String?       @db.VarChar(40)
+  status         ContentStatus @default(draft)
+  isFeatured     Boolean       @default(false)
+  publishedAt    DateTime?
+  scheduledAt    DateTime?
+  relatedBlogIds Json?
+
+  // SEO
+  seoTitle       String?       @db.VarChar(255)
+  seoDescription String?       @db.VarChar(500)
+  canonicalUrl   String?       @db.VarChar(500)
+  ogImage        String?       @db.VarChar(500)
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  category BlogCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  author   User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  tags     BlogTag[]
+
+  @@index([status])
+  @@index([categoryId])
+  @@index([isFeatured])
+  @@index([publishedAt])
+  @@index([deletedAt])
+  @@map("blogs")
+}
+
+model BlogTag {
+  blogId Int
+  tagId  Int
+
+  blog Blog @relation(fields: [blogId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([blogId, tagId])
+  @@map("blog_tags")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 8: ENQUIRIES, LEADS & NEWSLETTER
+// ─────────────────────────────────────────────
+
+model Enquiry {
+  id               Int         @id @default(autoincrement())
+  fullName         String      @db.VarChar(160)
+  email            String      @db.VarChar(190)
+  phone            String      @db.VarChar(60)
+  whatsapp         String?     @db.VarChar(60)
+  message          String?     @db.Text
+  enquiryType      EnquiryType @default(general)
+  sourcePage       String?     @db.VarChar(255)
+  referenceText    String?     @db.VarChar(255)
+  metadata         Json?       // valuation details, property prefs, etc.
+  dedupeHash       String?     @db.VarChar(64)
+
+  propertyId       Int?
+  offPlanProjectId Int?
+  agentId          Int?
+  assignedUserId   Int?
+
+  leadStatus       LeadStatus  @default(new)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  deletedAt        DateTime?
+
+  property       Property?       @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  offPlanProject OffPlanProject? @relation(fields: [offPlanProjectId], references: [id], onDelete: SetNull)
+  agent          Agent?          @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  assignedUser   User?           @relation("EnquiryAssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  notes          EnquiryNote[]
+
+  @@index([leadStatus])
+  @@index([enquiryType])
+  @@index([agentId])
+  @@index([assignedUserId])
+  @@index([email])
+  @@index([dedupeHash])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("enquiries")
+}
+
+model EnquiryNote {
+  id        Int      @id @default(autoincrement())
+  enquiryId Int
+  userId    Int?
+  note      String   @db.Text
+  createdAt DateTime @default(now())
+
+  enquiry Enquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([enquiryId])
+  @@map("enquiry_notes")
+}
+
+model NewsletterSubscriber {
+  id         Int      @id @default(autoincrement())
+  email      String   @unique @db.VarChar(190)
+  sourcePage String?  @db.VarChar(255)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isActive])
+  @@map("newsletter_subscribers")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 9, 10, 11: PAGES, HOMEPAGE & NAVIGATION
+// ─────────────────────────────────────────────
+
+model Page {
+  id             Int           @id @default(autoincrement())
+  title          String        @db.VarChar(200)
+  slug           String        @unique @db.VarChar(200)
+  content        String?       @db.LongText
+  sections       Json?         // Structured section configs preserving frontend layouts
+  heroImage      String?       @db.VarChar(500)
+  status         ContentStatus @default(published)
+
+  // SEO
+  seoTitle       String?       @db.VarChar(255)
+  seoDescription String?       @db.VarChar(500)
+  canonicalUrl   String?       @db.VarChar(500)
+  ogImage        String?       @db.VarChar(500)
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  @@index([status])
+  @@index([deletedAt])
+  @@map("pages")
+}
+
+model HomepageSection {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique @db.VarChar(100) // e.g. "hero", "market_stats", "featured_properties"
+  title     String   @db.VarChar(180)
+  content   Json
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("homepage_sections")
+}
+
+model NavigationItem {
+  id        Int      @id @default(autoincrement())
+  location  String   @db.VarChar(40) // header, footer_properties, footer_communities, footer_services, footer_company, footer_legal
+  label     String   @db.VarChar(120)
+  href      String   @db.VarChar(500)
+  tag       String?  @db.VarChar(60)
+  parentId  Int?
+  meta      Json?    // mega menu spotlight / subtitle data
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  parent   NavigationItem?  @relation("NavChildren", fields: [parentId], references: [id], onDelete: Cascade)
+  children NavigationItem[] @relation("NavChildren")
+
+  @@index([location])
+  @@index([parentId])
+  @@map("navigation_items")
+}
+
+// ─────────────────────────────────────────────
+// MODULE 12: MEDIA LIBRARY
+// ─────────────────────────────────────────────
+
+model Media {
+  id           Int       @id @default(autoincrement())
+  fileName     String    @db.VarChar(255)
+  originalName String    @db.VarChar(255)
+  mimeType     String    @db.VarChar(120)
+  mediaType    MediaType @default(image)
+  sizeBytes    Int
+  path         String    @db.VarChar(500)
+  url          String    @db.VarChar(500)
+  folder       String    @default("general") @db.VarChar(100)
+  altText      String?   @db.VarChar(255)
+  uploadedById Int?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  @@index([folder])
+  @@index([mediaType])
+  @@index([deletedAt])
+  @@map("media")
+}
+
+// ─────────────────────────────────────────────
+// ADDITIONAL MODULES (Existing Frontend Needs)
+// ─────────────────────────────────────────────
+
+model Service {
+  id          Int      @id @default(autoincrement())
+  slug        String   @unique @db.VarChar(150)
+  title       String   @db.VarChar(200)
+  shortDesc   String?  @db.VarChar(500)
+  description String?  @db.Text
+  features    Json?
+  icon        String?  @db.VarChar(80)
+  ctaText     String?  @db.VarChar(120)
+  ctaLink     String?  @db.VarChar(255)
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("services")
+}
+
+model CareerRole {
+  id           Int      @id @default(autoincrement())
+  slug         String   @unique @db.VarChar(180)
+  title        String   @db.VarChar(200)
+  department   String   @db.VarChar(120)
+  location     String   @db.VarChar(150)
+  type         String   @default("Full-Time") @db.VarChar(60)
+  experience   String?  @db.VarChar(120)
+  description  String   @db.Text
+  requirements Json?
+  benefits     Json?
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("career_roles")
+}
+
+model Testimonial {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(150)
+  country      String?  @db.VarChar(100)
+  propertyType String?  @db.VarChar(160)
+  text         String   @db.Text
+  rating       Int      @default(5)
+  isFeatured   Boolean  @default(true)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("testimonials")
+}
+
+model Faq {
+  id        Int      @id @default(autoincrement())
+  category  String   @default("general") @db.VarChar(100)
+  question  String   @db.VarChar(400)
+  answer    String   @db.Text
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("faqs")
+}
+
+model Redirect {
+  id         Int      @id @default(autoincrement())
+  fromPath   String   @unique @db.VarChar(300)
+  toPath     String   @db.VarChar(500)
+  statusCode Int      @default(301)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("redirects")
+}
+
+model EmailTemplate {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique @db.VarChar(100)
+  name      String   @db.VarChar(150)
+  subject   String   @db.VarChar(255)
+  bodyHtml  String   @db.LongText
+  variables Json?
+  isActive  Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+
+  @@map("email_templates")
+}
+
+model SiteSetting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique @db.VarChar(120)
+  group     String   @default("general") @db.VarChar(60)
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@index([group])
+  @@map("site_settings")
+}
+
+// ─────────────────────────────────────────────
+// PROPERTYASTER API INTEGRATIONS & SYNC LOGS
+// ─────────────────────────────────────────────
+
+model ApiIntegration {
+  id                   Int             @id @default(autoincrement())
+  type                 IntegrationType @unique
+  name                 String          @db.VarChar(150)
+  baseUrl              String?         @db.VarChar(500)
+  apiKeyEncrypted      String?         @db.Text
+  apiSecretEncrypted   String?         @db.Text
+  customHeadersEnc     String?         @db.Text
+  authMethod           String          @default("bearer") @db.VarChar(40) // bearer, api_key_header, basic, custom
+  endpointsConfig      Json?           // verified list/detail paths & pagination keys
+  fieldMappingConfig   Json?           // verified response-to-DB mapping (never guessed)
+  isConfigured         Boolean         @default(false)
+  isEnabled            Boolean         @default(false)
+  syncCron             String          @default("0 */4 * * *") @db.VarChar(60)
+  lastSyncAt           DateTime?
+  lastSyncStatus       SyncRunStatus?
+  lastSyncMessage      String?         @db.Text
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  syncLogs SyncLog[]
+
+  @@map("api_integrations")
+}
+
+model SyncLog {
+  id               Int           @id @default(autoincrement())
+  integrationId    Int
+  syncType         SyncType      @default(full)
+  status           SyncRunStatus @default(running)
+  triggeredById    Int?
+  triggerSource    String        @default("manual") @db.VarChar(40) // manual, scheduled, single
+  targetExternalId String?       @db.VarChar(150)
+  recordsFetched   Int           @default(0)
+  recordsCreated   Int           @default(0)
+  recordsUpdated   Int           @default(0)
+  recordsSkipped   Int           @default(0)
+  recordsRemoved   Int           @default(0)
+  recordsFailed    Int           @default(0)
+  errorSummary     String?       @db.Text
+  details          Json?
+  startedAt        DateTime      @default(now())
+  finishedAt       DateTime?
+
+  integration ApiIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  triggeredBy User?          @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+
+  @@index([integrationId])
+  @@index([status])
+  @@index([startedAt])
+  @@map("sync_logs")
+}
