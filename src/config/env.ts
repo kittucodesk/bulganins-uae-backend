@@ -29,6 +29,13 @@ const envSchema = z.object({
   UPLOAD_DIR: z.string().default("uploads"),
   MAX_FILE_SIZE_MB: z.coerce.number().int().positive().default(15),
 
+  // AWS S3 Media Storage (optional — falls back to local disk UPLOAD_DIR when unset)
+  AWS_ACCESS_KEY_ID: z.string().optional().default(""),
+  AWS_SECRET_ACCESS_KEY: z.string().optional().default(""),
+  AWS_REGION: z.string().optional().default(""),
+  AWS_S3_BUCKET: z.string().optional().default(""),
+  AWS_S3_FOLDER: z.string().optional().default(""),
+
   SMTP_HOST: z.string().optional().default(""),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: z.string().optional().default("false"),

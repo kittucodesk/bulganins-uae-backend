@@ -7,6 +7,7 @@ import { asyncHandler } from "../../middleware/asyncHandler";
 import { requirePermission } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { offPlanProjectSyncService } from "../../integrations/propertyaster/offplan.service";
+import { offPlanV2SyncService } from "../../integrations/propertyaster/offplanV2.service";
 import { refreshSyncSchedules } from "../../integrations/propertyaster/scheduler";
 import { secondaryPropertySyncService } from "../../integrations/propertyaster/secondary.service";
 import { logActivity } from "../../utils/audit";
@@ -240,6 +241,81 @@ syncRouter.post(
       syncType,
       triggeredById: req.user?.id,
       triggerSource: "manual",
+    });
+    sendSuccess(res, result);
+  })
+);
+
+syncRouter.post(
+  "/offplan/all",
+  requirePermission("sync.manage"),
+  asyncHandler(async (req, res) => {
+    const result = await offPlanV2SyncService.syncAll({
+      triggerSource: "manual",
+      triggeredById: req.user?.id,
+    });
+    sendSuccess(res, result);
+  })
+);
+
+syncRouter.post(
+  "/offplan/masters",
+  requirePermission("sync.manage"),
+  asyncHandler(async (req, res) => {
+    const result = await offPlanV2SyncService.syncMasters({
+      triggerSource: "manual",
+      triggeredById: req.user?.id,
+    });
+    sendSuccess(res, result);
+  })
+);
+
+syncRouter.post(
+  "/offplan/developers",
+  requirePermission("sync.manage"),
+  asyncHandler(async (req, res) => {
+    const result = await offPlanV2SyncService.syncDevelopers({
+      triggerSource: "manual",
+      triggeredById: req.user?.id,
+    });
+    sendSuccess(res, result);
+  })
+);
+
+syncRouter.post(
+  "/offplan/districts",
+  requirePermission("sync.manage"),
+  asyncHandler(async (req, res) => {
+    const result = await offPlanV2SyncService.syncDistricts({
+      triggerSource: "manual",
+      triggeredById: req.user?.id,
+    });
+    sendSuccess(res, result);
+  })
+);
+
+syncRouter.post(
+  "/offplan/projects",
+  requirePermission("sync.manage"),
+  asyncHandler(async (req, res) => {
+    const maxPages = req.body?.maxPages ? Number(req.body.maxPages) : undefined;
+    const limit = req.body?.limit ? Number(req.body.limit) : undefined;
+    const result = await offPlanV2SyncService.syncProjects({
+      triggerSource: "manual",
+      triggeredById: req.user?.id,
+      maxPages,
+      limit,
+    });
+    sendSuccess(res, result);
+  })
+);
+
+syncRouter.post(
+  "/offplan/projects/:id",
+  requirePermission("sync.manage"),
+  asyncHandler(async (req, res) => {
+    const result = await offPlanV2SyncService.syncProjectDetail(String(req.params.id), {
+      triggeredById: req.user?.id,
     });
     sendSuccess(res, result);
   })

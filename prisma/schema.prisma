@@ -276,6 +276,7 @@ model Amenity {
 model Developer {
   id             Int        @id @default(autoincrement())
   externalId     String?    @unique @db.VarChar(120)
+  genieMapId     Int?       @unique
   source         DataSource @default(manual)
   name           String     @db.VarChar(180)
   slug           String     @unique @db.VarChar(190)
@@ -286,6 +287,8 @@ model Developer {
   specialty      String?    @db.Text
   images         Json?
   website        String?    @db.VarChar(500)
+  address        String?    @db.VarChar(500)
+  contactName    String?    @db.VarChar(160)
   contactEmail   String?    @db.VarChar(190)
   contactPhone   String?    @db.VarChar(60)
   startingPrice  String?    @db.VarChar(80)
@@ -330,11 +333,13 @@ model Developer {
 model Area {
   id             Int           @id @default(autoincrement())
   externalId     String?       @unique @db.VarChar(120)
+  genieMapId     Int?          @unique
   source         DataSource    @default(manual)
   name           String        @db.VarChar(180)
   slug           String        @unique @db.VarChar(190)
   city           String        @default("Dubai") @db.VarChar(100)
   emirate        String        @default("Dubai") @db.VarChar(100)
+  costLevel      Int?
   description    String?       @db.LongText
   shortDesc      String?       @db.VarChar(500)
   bannerImage    String?       @db.VarChar(500)
@@ -594,6 +599,7 @@ model PropertyAmenity {
 model OffPlanProject {
   id                  Int                  @id @default(autoincrement())
   externalId          String?              @unique @db.VarChar(150)
+  genieMapId          Int?                 @unique
   referenceNo         String?              @db.VarChar(100)
   source              DataSource           @default(manual)
   slug                String               @unique @db.VarChar(220)
@@ -603,9 +609,14 @@ model OffPlanProject {
 
   projectStatus       OffPlanProjectStatus @default(launching)
   constructionStatus  String?              @db.VarChar(120)
+  ownershipType       String?              @db.VarChar(60)
+  serviceCharge       Decimal?             @db.Decimal(10, 2)
   handoverDate        String?              @db.VarChar(80) // e.g. "Q4 2028"
   completionPercent   Int?
   startingPrice       Decimal?             @db.Decimal(16, 2)
+  priceTo             Decimal?             @db.Decimal(16, 2)
+  areaFrom            Decimal?             @db.Decimal(12, 2)
+  areaTo              Decimal?             @db.Decimal(12, 2)
   currency            String               @default("AED") @db.VarChar(10)
   paymentPlanSummary  String?              @db.VarChar(180)
   downPayment         String?              @db.VarChar(120)
@@ -628,8 +639,14 @@ model OffPlanProject {
   floorPlans          Json?
   features            Json?
   amenities           Json?
-  unitTypes           Json? // e.g. ["1 Bed", "2 Bed", "Penthouse"]
+  finishes            Json?
+  unitTypes           Json? // e.g. [{ genieMapId, name }] or ["1 Bed", "2 Bed"]
+  unitLayouts         Json?
+  unitFeatures        Json?
+  saleTypes           Json?
   paymentPlans        Json? // structured milestone payment plans
+  externalOrderBy     Int?
+  companySettings     Json?
 
   isFeatured          Boolean              @default(false)
   showOnHomepage      Boolean              @default(false)
@@ -1104,4 +1121,30 @@ model SyncLog {
   @@index([status])
   @@index([startedAt])
   @@map("sync_logs")
+}
+
+// ─────────────────────────────────────────────
+// PROPERTYASTER OFF-PLAN MASTER LOOKUPS
+// (emirates, districts, amenities, finishes,
+//  unitTypes, unitLayouts, unitFeatures, countries)
+// ─────────────────────────────────────────────
+
+model OffPlanMaster {
+  id           Int      @id @default(autoincrement())
+  type         String   @db.VarChar(40) // emirate, district, amenity, finish, unit_type, unit_layout, unit_feature, country
+  externalId   String   @db.VarChar(120)
+  genieMapId   Int?
+  name         String   @db.VarChar(255)
+  code         String?  @db.VarChar(120)
+  parentId     Int?     // e.g. emirate genieMapId for districts
+  metadata     Json?
+  isActive     Boolean  @default(true)
+  lastSyncedAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([type, externalId])
+  @@index([type])
+  @@index([genieMapId])
+  @@map("off_plan_masters")
 }

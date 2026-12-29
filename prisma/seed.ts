@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { IntegrationType, PrismaClient } from "@prisma/client";
 import dotenv from "dotenv";
+import { encryptSecret } from "../src/utils/crypto";
 
 dotenv.config();
 
@@ -132,15 +133,43 @@ async function main() {
     },
   });
 
+  const offplanBaseUrl = process.env.PROPERTYASTER_OFFPLAN_BASE_URL ?? "https://gulf.propertyaster.com/api/v2";
+  const offplanApiKey = process.env.PROPERTYASTER_OFFPLAN_API_KEY ?? "";
   await prisma.apiIntegration.upsert({
     where: { type: IntegrationType.propertyaster_offplan },
-    update: {},
+    update: offplanApiKey
+      ? {
+          baseUrl: offplanBaseUrl,
+          apiKeyEncrypted: encryptSecret(offplanApiKey),
+          authMethod: "bearer",
+          isConfigured: true,
+          isEnabled: true,
+        }
+      : {},
     create: {
       type: IntegrationType.propertyaster_offplan,
-      name: "PropertyAster — Off-Plan Projects",
+      name: "PropertyAster — Off-Plan Projects (v2)",
+      baseUrl: offplanBaseUrl,
+      apiKeyEncrypted: offplanApiKey ? encryptSecret(offplanApiKey) : null,
+      authMethod: "bearer",
       syncCron: process.env.PROPERTYASTER_SYNC_CRON_OFFPLAN ?? "0 */6 * * *",
-      isConfigured: false,
-      isEnabled: false,
+      endpointsConfig: {
+        projects: "/offplan/public/projects",
+        projectDetail: "/offplan/public/projects/{id}?includeUnits=true",
+        developers: "/offplan/public/developers",
+        developerDetail: "/offplan/public/developers/{id}",
+        districts: "/offplan/public/districts",
+        districtDetail: "/offplan/public/districts/{id}",
+        emirates: "/offplan/public/emirates",
+        amenities: "/offplan/public/amenities",
+        finishes: "/offplan/public/finishes",
+        unitTypes: "/offplan/public/unit-types",
+        unitLayouts: "/offplan/public/unit-layouts",
+        unitFeatures: "/offplan/public/unit-features",
+        filters: "/offplan/public/filters",
+      },
+      isConfigured: Boolean(offplanApiKey),
+      isEnabled: Boolean(offplanApiKey),
     },
   });
 
