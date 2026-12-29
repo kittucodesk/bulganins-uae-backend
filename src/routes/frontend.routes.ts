@@ -206,6 +206,10 @@ const listProjectsHandler = asyncHandler(async (req, res) => {
   const handover = req.query.handover ? String(req.query.handover) : undefined;
   const status = req.query.status ? String(req.query.status) : undefined;
   const ownershipType = req.query.ownershipType ? String(req.query.ownershipType) : undefined;
+  const unitType = req.query.unitType ?? req.query.type;
+  const unitLayout = req.query.unitLayout ?? req.query.beds;
+  const amenity = req.query.amenity ? String(req.query.amenity) : undefined;
+  const finish = req.query.finish ? String(req.query.finish) : undefined;
   const isFeatured = req.query.isFeatured;
   const minPrice = req.query.minPrice ? Number(req.query.minPrice) : undefined;
   const maxPrice = req.query.maxPrice ? Number(req.query.maxPrice) : undefined;
@@ -249,6 +253,42 @@ const listProjectsHandler = asyncHandler(async (req, res) => {
   }
   if (maxArea !== undefined && Number.isFinite(maxArea)) {
     where.areaTo = { ...(where.areaTo ?? {}), lte: maxArea };
+  }
+
+  // Safe MySQL JSON-array filtering for unitType, unitLayout, amenity, finish
+  const jsonConditions: Array<{ column: string; pattern: string }> = [];
+  if (unitType && String(unitType) !== "All" && String(unitType) !== "All Types") {
+    jsonConditions.push({ column: "unitTypes", pattern: `%"${String(unitType).replace(/[%_\\]/g, "")}"%` });
+  }
+  if (unitLayout && String(unitLayout) !== "All" && String(unitLayout) !== "Any Bedrooms") {
+    const rawLayout = String(unitLayout).trim();
+    const normalizedLayout = /^\d+$/.test(rawLayout) ? `${rawLayout} BR` : rawLayout;
+    jsonConditions.push({ column: "unitLayouts", pattern: `%${normalizedLayout.replace(/[%_\\]/g, "")}%` });
+  }
+  if (amenity && amenity !== "All") {
+    jsonConditions.push({ column: "amenities", pattern: `%${amenity.replace(/[%_\\]/g, "")}%` });
+  }
+  if (finish && finish !== "All") {
+    jsonConditions.push({ column: "finishes", pattern: `%${finish.replace(/[%_\\]/g, "")}%` });
+  }
+
+  if (jsonConditions.length > 0) {
+    let matchedIds: number[] | null = null;
+    for (const cond of jsonConditions) {
+      let rows: { id: number }[] = [];
+      if (cond.column === "unitTypes") {
+        rows = await prisma.$queryRaw<{ id: number }[]>`SELECT id FROM off_plan_projects WHERE isActive = 1 AND deletedAt IS NULL AND CAST(unitTypes AS CHAR) LIKE ${cond.pattern}`;
+      } else if (cond.column === "unitLayouts") {
+        rows = await prisma.$queryRaw<{ id: number }[]>`SELECT id FROM off_plan_projects WHERE isActive = 1 AND deletedAt IS NULL AND CAST(unitLayouts AS CHAR) LIKE ${cond.pattern}`;
+      } else if (cond.column === "amenities") {
+        rows = await prisma.$queryRaw<{ id: number }[]>`SELECT id FROM off_plan_projects WHERE isActive = 1 AND deletedAt IS NULL AND CAST(amenities AS CHAR) LIKE ${cond.pattern}`;
+      } else if (cond.column === "finishes") {
+        rows = await prisma.$queryRaw<{ id: number }[]>`SELECT id FROM off_plan_projects WHERE isActive = 1 AND deletedAt IS NULL AND CAST(finishes AS CHAR) LIKE ${cond.pattern}`;
+      }
+      const set = new Set(rows.map((r) => r.id));
+      matchedIds = matchedIds === null ? Array.from(set) : matchedIds.filter((id) => set.has(id));
+    }
+    where.id = { in: matchedIds && matchedIds.length > 0 ? matchedIds : [-1] };
   }
   if (search) {
     where.AND = [
@@ -344,29 +384,116 @@ router.get("/offplan/projects/featured", listFeaturedProjectsHandler);
 router.get("/offplan/projects", listProjectsHandler);
 router.get("/offplan/projects/:slug", getProjectBySlugHandler);
 
-// Off-Plan entity aliases
-router.get(
-  "/offplan/developers",
-  asyncHandler(async (_req, res) => {
-    const items = await prisma.developer.findMany({
-      where: { isPublished: true, deletedAt: null },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      include: { _count: { select: { offPlanProjects: true } } },
-    });
-    sendSuccess(res, items.map(({ rawPayload: _r, lockedFields: _l, ...rest }) => rest));
-  })
-);
-router.get(
-  "/offplan/areas",
-  asyncHandler(async (_req, res) => {
-    const items = await prisma.area.findMany({
-      where: { status: "published", deletedAt: null },
-      orderBy: [{ name: "asc" }],
+// Off-Plan entity aliases & paginated directories
+const listDevelopersHandler = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = getPagination(req, 24, 200);
+  const search = String(req.query.q ?? req.query.search ?? "").trim();
+  const sort = String(req.query.sort ?? "projectsDesc");
+
+  const where: any = { isPublished: true, deletedAt: null };
+  if (search) {
+    where.OR = [{ name: { contains: search } }, { specialty: { contains: search } }, { address: { contains: search } }];
+  }
+
+  const orderBy: any =
+    sort === "nameAsc"
+      ? [{ name: "asc" }]
+      : sort === "nameDesc"
+        ? [{ name: "desc" }]
+        : [{ activeLaunches: "desc" }, { sortOrder: "asc" }, { name: "asc" }];
+
+  const [items, total] = await Promise.all([
+    prisma.developer.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy,
       include: { _count: { select: { offPlanProjects: true, properties: true } } },
-    });
-    sendSuccess(res, items);
-  })
-);
+    }),
+    prisma.developer.count({ where }),
+  ]);
+
+  sendPaginated(
+    res,
+    items.map(({ rawPayload: _r, lockedFields: _l, ...rest }) => rest),
+    buildPaginationMeta(page, limit, total)
+  );
+});
+
+const getDeveloperBySlugHandler = asyncHandler(async (req, res) => {
+  const item = await prisma.developer.findFirst({
+    where: { slug: String(req.params.slug), isPublished: true, deletedAt: null },
+    include: {
+      offPlanProjects: {
+        where: { isActive: true, deletedAt: null },
+        orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
+        include: {
+          developer: { select: { name: true, slug: true, logo: true } },
+          area: { select: { name: true, slug: true, emirate: true } },
+        },
+      },
+      properties: { where: { isActive: true, status: "active", deletedAt: null }, take: 20 },
+    },
+  });
+  if (!item) throw AppError.notFound("Developer not found");
+  const { rawPayload: _r, lockedFields: _l, ...safe } = item;
+  sendSuccess(res, safe);
+});
+
+const listAreasHandler = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = getPagination(req, 24, 200);
+  const search = String(req.query.q ?? req.query.search ?? "").trim();
+  const emirate = req.query.emirate ? String(req.query.emirate) : undefined;
+
+  const where: any = { status: "published", deletedAt: null };
+  if (emirate && emirate !== "All" && emirate !== "All Emirates") {
+    where.emirate = emirate;
+  }
+  if (search) {
+    where.OR = [{ name: { contains: search } }, { emirate: { contains: search } }, { shortDesc: { contains: search } }];
+  }
+
+  const [items, total] = await Promise.all([
+    prisma.area.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: [{ isFeatured: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
+      include: { _count: { select: { offPlanProjects: true, properties: true } } },
+    }),
+    prisma.area.count({ where }),
+  ]);
+
+  sendPaginated(res, items, buildPaginationMeta(page, limit, total));
+});
+
+const getAreaBySlugHandler = asyncHandler(async (req, res) => {
+  const item = await prisma.area.findFirst({
+    where: { slug: String(req.params.slug), status: "published", deletedAt: null },
+    include: {
+      offPlanProjects: {
+        where: { isActive: true, deletedAt: null },
+        take: 24,
+        orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
+        include: {
+          developer: { select: { name: true, slug: true, logo: true } },
+          area: { select: { name: true, slug: true, emirate: true } },
+        },
+      },
+      properties: {
+        where: { isActive: true, status: "active", deletedAt: null },
+        take: 20,
+      },
+    },
+  });
+  if (!item) throw AppError.notFound("Area not found");
+  sendSuccess(res, item);
+});
+
+router.get("/offplan/developers", listDevelopersHandler);
+router.get("/offplan/developers/:slug", getDeveloperBySlugHandler);
+router.get("/offplan/areas", listAreasHandler);
+router.get("/offplan/areas/:slug", getAreaBySlugHandler);
 router.get(
   "/offplan/amenities",
   asyncHandler(async (_req, res) => {
@@ -379,33 +506,8 @@ router.get(
 );
 
 // ─── DEVELOPERS ─────────────────────────────────────────
-router.get(
-  "/developers",
-  asyncHandler(async (_req, res) => {
-    const items = await prisma.developer.findMany({
-      where: { isPublished: true, deletedAt: null },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      include: { _count: { select: { offPlanProjects: true, properties: true } } },
-    });
-    sendSuccess(res, items.map(({ rawPayload: _r, lockedFields: _l, ...rest }) => rest));
-  })
-);
-
-router.get(
-  "/developers/:slug",
-  asyncHandler(async (req, res) => {
-    const item = await prisma.developer.findFirst({
-      where: { slug: String(req.params.slug), isPublished: true, deletedAt: null },
-      include: {
-        offPlanProjects: { where: { isActive: true, deletedAt: null } },
-        properties: { where: { isActive: true, status: "active", deletedAt: null }, take: 20 },
-      },
-    });
-    if (!item) throw AppError.notFound("Developer not found");
-    const { rawPayload: _r, lockedFields: _l, ...safe } = item;
-    sendSuccess(res, safe);
-  })
-);
+router.get("/developers", listDevelopersHandler);
+router.get("/developers/:slug", getDeveloperBySlugHandler);
 
 router.get(
   "/developers/:slug/projects",
@@ -449,11 +551,11 @@ const MASTER_TYPE_ALIASES: Record<string, string> = {
 router.get(
   "/offplan/filters",
   asyncHandler(async (_req, res) => {
-    const [developers, districts, masters] = await Promise.all([
+    const [developers, districts, masters, handoverRows] = await Promise.all([
       prisma.developer.findMany({
         where: { isPublished: true, deletedAt: null },
         select: { id: true, externalId: true, genieMapId: true, name: true, slug: true, logo: true, activeLaunches: true },
-        orderBy: { name: "asc" },
+        orderBy: [{ activeLaunches: "desc" }, { name: "asc" }],
       }),
       prisma.area.findMany({
         where: { status: "published", deletedAt: null },
@@ -464,7 +566,20 @@ router.get(
         where: { isActive: true },
         orderBy: [{ type: "asc" }, { name: "asc" }],
       }),
+      prisma.offPlanProject.findMany({
+        where: { isActive: true, deletedAt: null, handoverDate: { not: null } },
+        select: { handoverDate: true },
+        distinct: ["handoverDate"],
+      }),
     ]);
+
+    const handoverYears = Array.from(
+      new Set(
+        handoverRows
+          .map((r) => r.handoverDate?.match(/\b(20\d{2})\b/)?.[1])
+          .filter((y): y is string => Boolean(y))
+      )
+    ).sort();
 
     const grouped: Record<string, unknown[]> = {
       emirates: [],
@@ -485,7 +600,7 @@ router.get(
       else if (m.type === "country") grouped.countries.push(m);
     }
 
-    sendSuccess(res, { developers, districts, ...grouped });
+    sendSuccess(res, { developers, districts, handoverYears, ...grouped });
   })
 );
 
