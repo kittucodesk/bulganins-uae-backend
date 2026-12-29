@@ -6,8 +6,8 @@ import { refreshSyncSchedules } from "./integrations/propertyaster/scheduler";
 async function bootstrap() {
   const app = createApp();
 
-  // Start HTTP server bound to 0.0.0.0 for container/platform reachability
-  const port = Number(process.env.PORT) || env.PORT;
+  // Start HTTP server bound to 0.0.0.0 using process.env.PORT
+  const port = Number(process.env.PORT) || 3000;
   const server = app.listen(port, "0.0.0.0", () => {
     console.log(`[server] ${env.APP_NAME} running on http://0.0.0.0:${port} (${env.NODE_ENV})`);
   });
