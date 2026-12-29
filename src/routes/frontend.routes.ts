@@ -313,9 +313,9 @@ const listProjectsHandler = asyncHandler(async (req, res) => {
           ? [{ handoverDate: "asc" }]
           : sort === "name_asc" || sort === "nameAsc"
             ? [{ name: "asc" }]
-            : sort === "newest"
-              ? [{ createdAt: "desc" }]
-              : [{ isFeatured: "desc" }, { externalOrderBy: "asc" }, { createdAt: "desc" }];
+            : sort === "featured"
+              ? [{ isFeatured: "desc" }, { externalOrderBy: "asc" }, { createdAt: "desc" }]
+              : [{ createdAt: "desc" }, { id: "desc" }];
 
   const [items, total] = await Promise.all([
     prisma.offPlanProject.findMany({
@@ -458,7 +458,7 @@ const listAreasHandler = asyncHandler(async (req, res) => {
       where,
       skip,
       take: limit,
-      orderBy: [{ isFeatured: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
+      orderBy: [{ offPlanProjects: { _count: "desc" } }, { properties: { _count: "desc" } }, { name: "asc" }],
       include: { _count: { select: { offPlanProjects: true, properties: true } } },
     }),
     prisma.area.count({ where }),
