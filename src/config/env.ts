@@ -3,6 +3,37 @@ import { z } from "zod";
 
 dotenv.config();
 
+/**
+ * Resolve DATABASE_URL from platform-injected DB_* environment variables when present,
+ * avoiding accidental localhost/127.0.0.1 fallbacks on managed database platforms.
+ */
+function resolveDatabaseUrl(): string {
+  const existing = process.env.DATABASE_URL?.trim() ?? "";
+  const dbHost = process.env.DB_HOST?.trim();
+  const dbPort = process.env.DB_PORT?.trim() || "3306";
+  const dbName = process.env.DB_NAME?.trim();
+  const dbUser = process.env.DB_USER?.trim();
+  const dbPassword = process.env.DB_PASSWORD ?? "";
+
+  const isLocalHostUrl = /@(?:localhost|127\.0\.0\.1)(?::|\/)/i.test(existing);
+  const hasPlatformDbVars = Boolean(dbHost && dbName && dbUser);
+
+  if (hasPlatformDbVars && (!existing || isLocalHostUrl)) {
+    const encodedUser = encodeURIComponent(dbUser!);
+    const encodedPass = encodeURIComponent(dbPassword);
+    const constructed = `mysql://${encodedUser}:${encodedPass}@${dbHost}:${dbPort}/${dbName}`;
+    process.env.DATABASE_URL = constructed;
+    return constructed;
+  }
+
+  return existing;
+}
+
+const resolvedDatabaseUrl = resolveDatabaseUrl();
+if (resolvedDatabaseUrl) {
+  process.env.DATABASE_URL = resolvedDatabaseUrl;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().int().positive().default(5000),
@@ -11,7 +42,7 @@ const envSchema = z.object({
   ADMIN_URL: z.string().default("http://localhost:3001"),
   CORS_ORIGINS: z.string().default("http://localhost:3000,http://localhost:3001"),
 
-  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  DATABASE_URL: z.string().min(1, "DATABASE_URL or DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD is required"),
 
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 chars"),
   JWT_EXPIRES_IN: z.string().default("1d"),

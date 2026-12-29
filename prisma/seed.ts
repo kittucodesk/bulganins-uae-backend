@@ -5,6 +5,20 @@ import { encryptSecret } from "../src/utils/crypto";
 
 dotenv.config();
 
+// Construct DATABASE_URL from platform-injected DB_* variables if not set or pointing to localhost
+(() => {
+  const existing = process.env.DATABASE_URL?.trim() ?? "";
+  const dbHost = process.env.DB_HOST?.trim();
+  const dbPort = process.env.DB_PORT?.trim() || "3306";
+  const dbName = process.env.DB_NAME?.trim();
+  const dbUser = process.env.DB_USER?.trim();
+  const dbPassword = process.env.DB_PASSWORD ?? "";
+  const isLocalHostUrl = /@(?:localhost|127\.0\.0\.1)(?::|\/)/i.test(existing);
+  if (dbHost && dbName && dbUser && (!existing || isLocalHostUrl)) {
+    process.env.DATABASE_URL = `mysql://${encodeURIComponent(dbUser)}:${encodeURIComponent(dbPassword)}@${dbHost}:${dbPort}/${dbName}`;
+  }
+})();
+
 const prisma = new PrismaClient();
 
 const MODULES: Record<string, string[]> = {
