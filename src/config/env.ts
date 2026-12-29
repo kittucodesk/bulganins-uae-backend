@@ -53,10 +53,6 @@ const envSchema = z.object({
     .regex(/^[0-9a-fA-F]{64}$/, "ENCRYPTION_KEY must be a 64-character hex string (32 bytes)")
     .optional(),
 
-  SEED_ADMIN_EMAIL: z.string().email().default("admin@bulganins.com"),
-  SEED_ADMIN_PASSWORD: z.string().min(8).default("ChangeMe!2026"),
-  SEED_ADMIN_NAME: z.string().default("Super Administrator"),
-
   UPLOAD_DIR: z.string().default("uploads"),
   MAX_FILE_SIZE_MB: z.coerce.number().int().positive().default(15),
 
