@@ -46,15 +46,18 @@ export function createApp() {
   // Static uploads directory
   app.use("/uploads", express.static(path.resolve(process.cwd(), env.UPLOAD_DIR)));
 
-  // Health check
-  app.get("/api/health", (_req, res) => {
-    res.json({
+  // Root & Health check endpoints (200 OK for platform health checks)
+  const healthResponse = (_req: express.Request, res: express.Response) => {
+    res.status(200).json({
       success: true,
       service: env.APP_NAME,
       status: "ok",
       timestamp: new Date().toISOString(),
     });
-  });
+  };
+  app.get("/", healthResponse);
+  app.get("/health", healthResponse);
+  app.get("/api/health", healthResponse);
 
   app.use("/api", apiRateLimiter);
 
