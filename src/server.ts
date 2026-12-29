@@ -1,6 +1,7 @@
 import { createApp } from "./app";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
+import { runAutoSeedIfNeeded } from "./config/autoSeed";
 import { refreshSyncSchedules } from "./integrations/propertyaster/scheduler";
 
 async function bootstrap() {
@@ -12,12 +13,13 @@ async function bootstrap() {
     console.log(`[server] ${env.APP_NAME} running on http://0.0.0.0:${port} (${env.NODE_ENV})`);
   });
 
-  // Load scheduled PropertyAster sync jobs if DB is reachable
+  // Load initial seed data (if empty) & scheduled PropertyAster sync jobs if DB is reachable
   try {
     await prisma.$connect();
+    await runAutoSeedIfNeeded();
     await refreshSyncSchedules();
   } catch (err) {
-    console.warn("[server] Database not reachable on startup; scheduler skipped:", (err as Error).message);
+    console.warn("[server] Database not reachable on startup; auto-seed/scheduler skipped:", (err as Error).message);
   }
 
   const shutdown = async () => {
