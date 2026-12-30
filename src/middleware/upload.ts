@@ -11,6 +11,7 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/webp",
   "image/avif",
+  "image/gif",
   "image/svg+xml",
   "application/pdf",
 ]);
