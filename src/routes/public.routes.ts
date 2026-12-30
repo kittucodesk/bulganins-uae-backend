@@ -414,7 +414,57 @@ router.post(
   })
 );
 
-// ─── SEO SITEMAP DATA ───────────────────────────────────
+// ─── SEO SITEMAP DATA & XML ─────────────────────────────
+export async function renderSitemapXml(baseUrl: string): Promise<string> {
+  const [properties, projects, areas, developers, blogs] = await Promise.all([
+    prisma.property.findMany({ where: { isActive: true, deletedAt: null }, select: { slug: true, updatedAt: true }, take: 2000 }),
+    prisma.offPlanProject.findMany({ where: { isActive: true, deletedAt: null }, select: { slug: true, updatedAt: true }, take: 5000 }),
+    prisma.area.findMany({ where: { status: "published", deletedAt: null }, select: { slug: true, updatedAt: true }, take: 1000 }),
+    prisma.developer.findMany({ where: { isPublished: true, deletedAt: null }, select: { slug: true, updatedAt: true }, take: 1500 }),
+    prisma.blog.findMany({ where: { status: "published", deletedAt: null }, select: { slug: true, updatedAt: true }, take: 500 }),
+  ]);
+
+  const staticPaths = [
+    "",
+    "/buy",
+    "/rent",
+    "/off-plan",
+    "/areas",
+    "/developers",
+    "/services",
+    "/about-us",
+    "/our-team",
+    "/careers",
+    "/blog",
+    "/contact",
+    "/sell-property",
+  ];
+
+  const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const entries: string[] = [];
+
+  for (const p of staticPaths) {
+    entries.push(`<url><loc>${escapeXml(`${baseUrl}${p}`)}</loc><changefreq>weekly</changefreq><priority>${p === "" ? "1.0" : "0.8"}</priority></url>`);
+  }
+  for (const item of projects) {
+    entries.push(`<url><loc>${escapeXml(`${baseUrl}/off-plan/${item.slug}`)}</loc><lastmod>${item.updatedAt.toISOString()}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`);
+  }
+  for (const item of properties) {
+    entries.push(`<url><loc>${escapeXml(`${baseUrl}/properties/${item.slug}`)}</loc><lastmod>${item.updatedAt.toISOString()}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`);
+  }
+  for (const item of areas) {
+    entries.push(`<url><loc>${escapeXml(`${baseUrl}/areas/${item.slug}`)}</loc><lastmod>${item.updatedAt.toISOString()}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
+  }
+  for (const item of developers) {
+    entries.push(`<url><loc>${escapeXml(`${baseUrl}/developers/${item.slug}`)}</loc><lastmod>${item.updatedAt.toISOString()}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
+  }
+  for (const item of blogs) {
+    entries.push(`<url><loc>${escapeXml(`${baseUrl}/blog/${item.slug}`)}</loc><lastmod>${item.updatedAt.toISOString()}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`);
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>`;
+}
+
 router.get(
   "/seo/sitemap",
   asyncHandler(async (_req, res) => {

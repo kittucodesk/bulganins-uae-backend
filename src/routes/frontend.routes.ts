@@ -495,6 +495,52 @@ router.get("/offplan/developers/:slug", getDeveloperBySlugHandler);
 router.get("/offplan/areas", listAreasHandler);
 router.get("/offplan/areas/:slug", getAreaBySlugHandler);
 router.get(
+  "/offplan/map",
+  asyncHandler(async (req, res) => {
+    const emirate = req.query.emirate ? String(req.query.emirate) : undefined;
+    const status = req.query.status ? String(req.query.status) : undefined;
+    const limit = Math.min(300, Math.max(20, Number(req.query.limit ?? 150) || 150));
+
+    const where: any = {
+      isActive: true,
+      deletedAt: null,
+      latitude: { not: null },
+      longitude: { not: null },
+    };
+    if (emirate && emirate !== "All" && emirate !== "All Emirates") {
+      where.emirate = emirate;
+    }
+    if (status && status !== "All") {
+      where.projectStatus = status;
+    }
+
+    const items = await prisma.offPlanProject.findMany({
+      where,
+      take: limit,
+      orderBy: [{ projectStatus: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        projectStatus: true,
+        startingPrice: true,
+        currency: true,
+        handoverDate: true,
+        emirate: true,
+        community: true,
+        locationText: true,
+        latitude: true,
+        longitude: true,
+        coverImage: true,
+        developer: { select: { name: true, slug: true } },
+        area: { select: { name: true, slug: true } },
+      },
+    });
+
+    sendSuccess(res, items);
+  })
+);
+router.get(
   "/offplan/amenities",
   asyncHandler(async (_req, res) => {
     const items = await prisma.offPlanMaster.findMany({

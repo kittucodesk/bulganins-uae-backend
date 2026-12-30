@@ -9,7 +9,7 @@ import { authenticate } from "./middleware/auth";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { apiRateLimiter } from "./middleware/rateLimiter";
 import authRoutes from "./routes/auth.routes";
-import publicRoutes from "./routes/public.routes";
+import publicRoutes, { renderSitemapXml } from "./routes/public.routes";
 import frontendRoutes from "./routes/frontend.routes";
 import dashboardRoutes from "./routes/admin/dashboard.routes";
 import propertiesRoutes from "./routes/admin/properties.routes";
@@ -58,6 +58,19 @@ export function createApp() {
   app.get("/", healthResponse);
   app.get("/health", healthResponse);
   app.get("/api/health", healthResponse);
+
+  app.get("/robots.txt", (_req, res) => {
+    res.type("text/plain").send("User-agent: *\nAllow: /\nSitemap: https://api.bulganins.ae/sitemap.xml\n");
+  });
+
+  app.get("/sitemap.xml", async (_req, res, next) => {
+    try {
+      const xml = await renderSitemapXml(env.FRONTEND_URL.replace(/\/$/, ""));
+      res.type("application/xml").send(xml);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   app.use("/api", apiRateLimiter);
 
