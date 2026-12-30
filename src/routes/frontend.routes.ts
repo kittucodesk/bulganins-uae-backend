@@ -306,36 +306,36 @@ const listProjectsHandler = asyncHandler(async (req, res) => {
 
   const orderBy: any =
     sort === "price_asc" || sort === "priceAsc"
-      ? [{ startingPrice: "asc" }]
-      : sort === "price_desc" || sort === "priceDesc"
-        ? [{ startingPrice: "desc" }]
-        : sort === "handover_asc" || sort === "handoverAsc"
-          ? [{ handoverDate: "asc" }]
-          : sort === "name_asc" || sort === "nameAsc"
-            ? [{ name: "asc" }]
-            : sort === "featured"
-              ? [{ isFeatured: "desc" }, { externalOrderBy: "asc" }, { createdAt: "desc" }]
-              : [{ createdAt: "desc" }, { id: "desc" }];
+        ? [{ projectStatus: "asc" }, { startingPrice: "asc" }]
+        : sort === "price_desc" || sort === "priceDesc"
+            ? [{ projectStatus: "asc" }, { startingPrice: "desc" }]
+            : sort === "handover_asc" || sort === "handoverAsc"
+                ? [{ projectStatus: "asc" }, { handoverDate: "asc" }]
+                : sort === "name_asc" || sort === "nameAsc"
+                    ? [{ projectStatus: "asc" }, { name: "asc" }]
+                    : sort === "featured"
+              ? [{ projectStatus: "asc" }, { isFeatured: "desc" }, { externalOrderBy: "asc" }, { createdAt: "desc" }]
+  : [{ projectStatus: "asc" }, { createdAt: "desc" }, { id: "desc" }];
 
-  const [items, total] = await Promise.all([
-    prisma.offPlanProject.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy,
-      include: {
-        developer: { select: { name: true, slug: true, logo: true } },
-        area: { select: { name: true, slug: true, emirate: true } },
-      },
-    }),
-    prisma.offPlanProject.count({ where }),
-  ]);
+const [items, total] = await Promise.all([
+  prisma.offPlanProject.findMany({
+    where,
+    skip,
+    take: limit,
+    orderBy,
+    include: {
+      developer: { select: { name: true, slug: true, logo: true } },
+      area: { select: { name: true, slug: true, emirate: true } },
+    },
+  }),
+  prisma.offPlanProject.count({ where }),
+]);
 
-  sendPaginated(
-    res,
-    items.map(({ rawPayload: _r, lockedFields: _l, ...rest }) => rest),
-    buildPaginationMeta(page, limit, total)
-  );
+sendPaginated(
+  res,
+  items.map(({ rawPayload: _r, lockedFields: _l, ...rest }) => rest),
+  buildPaginationMeta(page, limit, total)
+);
 });
 
 const getProjectBySlugHandler = asyncHandler(async (req, res) => {
